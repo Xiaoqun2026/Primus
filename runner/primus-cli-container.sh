@@ -518,6 +518,24 @@ CONTAINER_SCRIPT="\
     cd $PRIMUS_PATH && bash runner/primus-cli-direct.sh \"\$@\" 2>&1 && \
     echo [container ${NODE_RANK:-0}][INFO]: finished at \$(date +%Y.%m.%d) \$(date +%H:%M:%S)"
 
+# Image identity, for anything that records what produced a run. RepoDigests is
+# populated only for images pulled from a registry; a locally built image has
+# none, so fall back to the local config digest -- still the exact image on this
+# host, and prefixed so it cannot be mistaken for a pullable reference.
+# The tag alone is not enough: a rebuilt v26.11 reads identically to the old one.
+#
+# `|| true` so an inspect failure degrades to an absent digest rather than
+# killing the launch; the warning says so, because an absent digest and a
+# broken runtime would otherwise look identical to whoever reads the run.
+IMAGE_DIGEST="$("$CONTAINER_RUNTIME" inspect --format \
+    '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}local:{{.Id}}{{end}}' \
+    "$DOCKER_IMAGE" 2>/dev/null || true)"
+if [[ -z "$IMAGE_DIGEST" ]]; then
+    echo "[WARN]: could not read an image digest for ${DOCKER_IMAGE}; the run will record none" >&2
+fi
+OPTION_ARGS+=(-e "PRIMUS_IMAGE=${DOCKER_IMAGE}")
+[[ -n "$IMAGE_DIGEST" ]] && OPTION_ARGS+=(-e "PRIMUS_IMAGE_DIGEST=${IMAGE_DIGEST}")
+
 # Build complete command array
 CMD=(
     "${CONTAINER_RUNTIME}"
